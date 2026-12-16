@@ -1,0 +1,55 @@
+#### CPU-only, headless demo image for SLAMesh (ICRA 2023), ROS 1 Noetic / Ubuntu 20.04.
+####
+#### The upstream docker/Dockerfile (ROS Melodic, lvr2 built from source, SLAMesh cloned from
+#### github.com/RuanJY/SLAMesh) is kept untouched. This image builds the local checkout instead,
+#### with the dependencies taken from the ROS Noetic apt repository (ros-noetic-lvr2,
+#### ros-noetic-mesh-msgs, ros-noetic-mesh-msgs-conversions, pcl_ros) and Ceres Solver 2.1.0
+#### built from source (the version the README asks for; > 2.1 is not supported by the code).
+####
+#### Build (from the repository root, at most 3 parallel compile jobs by default):
+####   docker build -f docker/Dockerfile.demo -t slamesh:demo .
+####
+#### Run the demo: SLAMesh on KITTI odometry sequence 04 (271 scans) with the upstream
+#### config/kitti_odometry.yaml, then the KITTI devkit metric (translation % / rotation deg/m)
+#### of the written 04_pred.txt against the ground truth; prints "[demo] RESULT: PASS|FAIL".
+#### Data layout in the mounted folder: <data>/sequences/04/velodyne/000000.bin ... and
+#### <data>/poses/04.txt. If missing, docker/demo/fetch_kitti04.sh downloads them from the public
+#### KITTI S3 mirror (raw drive 2011_09_30_drive_0016_sync, 1.13 GB, + data_odometry_poses.zip).
+####   docker run --rm --name slamesh_demo -e ROS_DOMAIN_ID=30 -v <data>:/data slamesh:demo
+#### Options (environment variables, see docker/demo/run_demo.sh):
+####   -e SEQ=04  -e DATA=/data  -e RESULT_DIR=<dir>  -e MAX_TRANS_ERR=1.5 (PASS threshold, %)
+####   -e CONFIG=kitti_meshing (upstream meshing settings; also writes <RESULT_DIR>/04_mesh.ply)
+####
+#### Interactive shell (workspace sourced):
+####   docker run --rm -it -v <data>:/data slamesh:demo bash
+FROM ros:noetic-ros-base-focal
+
+ARG JOBS=3
+SHELL ["/bin/bash", "-c"]
+
+RUN apt-get update && \
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+      build-essential cmake git wget unzip ca-certificates \
+      libgoogle-glog-dev libgflags-dev libatlas-base-dev libsuitesparse-dev libeigen3-dev \
+      ros-noetic-pcl-ros ros-noetic-lvr2 ros-noetic-mesh-msgs ros-noetic-mesh-msgs-conversions \
+      python3-numpy && \
+    rm -rf /var/lib/apt/lists/*
+
+# Ceres Solver 2.1.0 (README: "version 2.0 or 2.1")
+RUN git clone --depth 1 -b 2.1.0 https://github.com/ceres-solver/ceres-solver.git /tmp/ceres && \
+    cmake -S /tmp/ceres -B /tmp/ceres/build -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_TESTING=OFF -DBUILD_EXAMPLES=OFF -DBUILD_BENCHMARKS=OFF && \
+    make -C /tmp/ceres/build -j"${JOBS}" install && \
+    rm -rf /tmp/ceres
+
+# SLAMesh from the local checkout
+COPY . /slamesh_ws/src/SLAMesh
+RUN source /opt/ros/noetic/setup.bash && \
+    cd /slamesh_ws && catkin_make -DCMAKE_BUILD_TYPE=Release -j"${JOBS}" && \
+    chmod 755 /slamesh_ws/src/SLAMesh/docker/demo/*.sh
+
+RUN useradd -m -s /bin/bash slamesh && mkdir -p /data && chown slamesh:slamesh /data
+USER slamesh
+WORKDIR /home/slamesh
+ENV DATA=/data SEQ=04
+CMD ["/slamesh_ws/src/SLAMesh/docker/demo/run_demo.sh"]
