@@ -1,0 +1,17 @@
+<launch>
+    <!-- Headless SLAMesh run on a KITTI odometry sequence with an upstream KITTI config;
+         same as launch/slamesh_kitti_odometry.launch, but the node is required, so roslaunch
+         exits when SLAMesh has processed the last scan and written its results. -->
+    <arg name="seq" default="/04" />
+    <arg name="data_path" default="/data/sequences" />
+    <arg name="result_path" default="$(env HOME)/slamesh_result/kitti" />
+    <!-- kitti_odometry (benchmark settings, no mesh file) or kitti_meshing (also saves <seq>_mesh.ply next to <seq>_pred.txt) -->
+    <arg name="config" default="kitti_odometry" />
+
+    <rosparam file="$(find slamesh)/config/$(arg config).yaml" command="load" />
+    <node pkg="slamesh" type="slamesh" name="slamesher" output="screen" required="true">
+        <param name="seq"        value="$(arg seq)"/>
+        <param name="file_loc_report"  value="$(arg result_path)"/>
+        <param name="file_loc_dataset" value="$(arg data_path)"/>
+    </node>
+</launch>
